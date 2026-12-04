@@ -1,0 +1,48 @@
+#!/bin/sh
+export TERM=linux
+export HOME=/root
+umount /mnt/data 2>/dev/null
+mkdir -p /mnt/data
+
+find_model() {
+	n=0
+	while [ "$n" -lt 40 ]; do
+		for dev in /dev/vd?[0-9]* /dev/sd?[0-9]* /dev/nvme?n?p[0-9]* /dev/mmcblk?p[0-9]*; do
+			[ -b "$dev" ] || continue
+			if mount -t vfat -o ro "$dev" /mnt/data 2>/dev/null; then
+				[ -f /mnt/data/model.gguf ] && return 0
+				umount /mnt/data
+			fi
+		done
+		n=$((n + 1))
+		sleep 1
+	done
+	return 1
+}
+
+clear
+echo "=== OS : IA locale ==="
+echo "Recherche du modele sur les disques..."
+if ! find_model; then
+	echo "Modele model.gguf introuvable. Shell de secours."
+	exec /bin/sh
+fi
+
+{ echo OS-READY > /dev/ttyS0; } 2>/dev/null
+
+THREADS=$(grep -c '^processor' /proc/cpuinfo)
+[ "$THREADS" -ge 1 ] 2>/dev/null || THREADS=2
+[ "$THREADS" -gt 2 ] && THREADS=$((THREADS / 2))
+
+echo "Modele trouve. Chargement ($THREADS threads), patiente..."
+while true; do
+	llama-cli -m /mnt/data/model.gguf -t "$THREADS" -c 2048 --no-mmap -cnv --color \
+		-p "Tu es un assistant IA utile. Reponds en francais, de facon claire et concise."
+	echo
+	echo "[IA arretee] Entree = relancer | s = shell | p = eteindre"
+	read -r choix
+	case "$choix" in
+		s) /bin/sh ;;
+		p) poweroff ;;
+	esac
+done

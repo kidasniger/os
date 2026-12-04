@@ -1,1 +1,95 @@
+name: Build OS
 
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    env:
+      BUILDROOT_VERSION: "2025.02"
+      MODEL_URL: https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf
+      OS_MODEL_FILE: ${{ github.workspace }}/model/model.gguf
+      BR2_DL_DIR: ${{ github.workspace }}/dl
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Liberer de l'espace disque
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Dependances
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential libncurses-dev unzip bc cpio rsync file wget curl libssl-dev flex bison libelf-dev gawk python3 git qemu-system-x86 ovmf
+
+      - name: Verifier le tag llama.cpp
+        run: |
+          VER=$(sed -n 's/^LLAMA_CPP_VERSION = //p' package/llama-cpp/llama-cpp.mk)
+          echo "llama.cpp $VER"
+          git ls-remote --exit-code --tags https://github.com/ggml-org/llama.cpp "refs/tags/$VER"
+
+      - name: Telecharger le modele
+        run: |
+          mkdir -p model
+          curl -L --fail --retry 5 -o model/model.gguf "$MODEL_URL"
+          ls -lh model/model.gguf
+          head -c 4 model/model.gguf | grep -q GGUF
+
+      - name: Telecharger Buildroot
+        run: |
+          wget -q https://buildroot.org/downloads/buildroot-${BUILDROOT_VERSION}.tar.gz
+          tar xf buildroot-${BUILDROOT_VERSION}.tar.gz
+
+      - name: Cache des sources
+        uses: actions/cache@v4
+        with:
+          path: dl
+          key: buildroot-dl-${{ hashFiles('configs/**', 'package/**') }}
+          restore-keys: buildroot-dl-
+
+      - name: Configurer
+        run: |
+          chmod +x board/os/*.sh
+          make -C buildroot-${BUILDROOT_VERSION} BR2_EXTERNAL=$GITHUB_WORKSPACE os_defconfig
+
+      - name: Compiler
+        run: make -C buildroot-${BUILDROOT_VERSION} -j$(nproc)
+
+      - name: Contenu des images
+        run: ls -lh buildroot-${BUILDROOT_VERSION}/output/images
+
+      - name: Test de demarrage QEMU
+        continue-on-error: true
+        run: |
+          IMG=buildroot-${BUILDROOT_VERSION}/output/images/os.img
+          OVMF=$(ls /usr/share/ovmf/OVMF.fd /usr/share/qemu/OVMF.fd 2>/dev/null | head -1)
+          echo "OVMF: $OVMF"
+          timeout 420 qemu-system-x86_64 -m 3072 -cpu max -bios "$OVMF" -drive file=$IMG,format=raw,if=virtio -display none -serial file:serial.log -no-reboot &
+          QPID=$!
+          for i in $(seq 1 200); do
+            grep -q OS-READY serial.log 2>/dev/null && break
+            sleep 2
+          done
+          kill $QPID || true
+          tail -n 40 serial.log || true
+          grep -q OS-READY serial.log
+
+      - name: Envoyer l'image
+        uses: actions/upload-artifact@v4
+        with:
+          name: os-img
+          path: buildroot-${{ env.BUILDROOT_VERSION }}/output/images/os.img
+          retention-days: 7
+
+      - name: Envoyer le journal de test
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: serial-log
+          path: serial.log
+          if-no-files-found: ignore

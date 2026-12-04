@@ -1,0 +1,1 @@
+source "$BR2_EXTERNAL_OS_PATH/package/llama-cpp/Config.in"

@@ -1,0 +1,28 @@
+LLAMA_CPP_VERSION = b4600
+LLAMA_CPP_SITE = $(call github,ggml-org,llama.cpp,$(LLAMA_CPP_VERSION))
+LLAMA_CPP_LICENSE = MIT
+LLAMA_CPP_LICENSE_FILES = LICENSE
+LLAMA_CPP_INSTALL_STAGING = NO
+
+LLAMA_CPP_CONF_OPTS = \
+	-DBUILD_SHARED_LIBS=OFF \
+	-DGGML_NATIVE=OFF \
+	-DGGML_AVX=ON \
+	-DGGML_AVX2=ON \
+	-DGGML_FMA=ON \
+	-DGGML_F16C=ON \
+	-DGGML_OPENMP=OFF \
+	-DLLAMA_CURL=OFF \
+	-DLLAMA_BUILD_TESTS=OFF \
+	-DLLAMA_BUILD_EXAMPLES=ON \
+	-DLLAMA_BUILD_SERVER=OFF
+
+define LLAMA_CPP_BUILD_CMDS
+	$(BR2_CMAKE) --build $(@D)/buildroot-build --target llama-cli -- -j$(PARALLEL_JOBS)
+endef
+
+define LLAMA_CPP_INSTALL_TARGET_CMDS
+	$(INSTALL) -D -m 0755 $(@D)/buildroot-build/bin/llama-cli $(TARGET_DIR)/usr/bin/llama-cli
+endef
+
+$(eval $(cmake-package))

@@ -21,7 +21,7 @@ find_model() {
 }
 
 clear
-echo "=== OS : IA locale ==="
+echo "=== OS : IA locale (Qwen 3.5 4B) ==="
 echo "Recherche du modele sur les disques..."
 if ! find_model; then
 	echo "Modele model.gguf introuvable. Shell de secours."
@@ -30,14 +30,17 @@ fi
 
 { echo OS-READY > /dev/ttyS0; } 2>/dev/null
 
+# Tous les threads logiques (4 sur un i5-4210U).
 THREADS=$(grep -c '^processor' /proc/cpuinfo)
 [ "$THREADS" -ge 1 ] 2>/dev/null || THREADS=2
-[ "$THREADS" -gt 2 ] && THREADS=$((THREADS / 2))
 
 echo "Modele trouve. Chargement ($THREADS threads), patiente..."
 while true; do
-	llama-cli -m /mnt/data/model.gguf -t "$THREADS" -c 2048 --no-mmap -cnv --color \
-		-p "Tu es un assistant IA utile. Reponds en francais, de facon claire et concise."
+	llama-cli -m /mnt/data/model.gguf -t "$THREADS" -c 4096 --no-mmap -fit off \
+		-cnv -co on \
+		--temp 0.6 --top-p 0.95 --top-k 20 --min-p 0 --presence-penalty 0 \
+		--chat-template-kwargs '{"enable_thinking":false}' \
+		-sys "Tu es un assistant IA expert en programmation. Reponds toujours en francais, de facon claire et concise. Mets le code dans des blocs de code."
 	echo
 	echo "[IA arretee] Entree = relancer | s = shell | p = eteindre"
 	read -r choix

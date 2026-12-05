@@ -5,13 +5,16 @@ on:
     branches: [main]
   workflow_dispatch:
 
+concurrency:
+  group: build-os
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 330
     env:
       BUILDROOT_VERSION: "2025.02"
-      MODEL_URL: https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf
       OS_MODEL_FILE: ${{ github.workspace }}/model/model.gguf
       BR2_DL_DIR: ${{ github.workspace }}/dl
     steps:
@@ -33,12 +36,24 @@ jobs:
           echo "llama.cpp $VER"
           git ls-remote --exit-code --tags https://github.com/ggml-org/llama.cpp "refs/tags/$VER"
 
-      - name: Telecharger le modele
+      - name: Telecharger le modele Qwen 3.5 4B
         run: |
           mkdir -p model
-          curl -L --fail --retry 5 -o model/model.gguf "$MODEL_URL"
+          ok=0
+          for url in \
+            "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf" \
+            "https://huggingface.co/bartowski/Qwen_Qwen3.5-4B-GGUF/resolve/main/Qwen_Qwen3.5-4B-Q4_K_M.gguf" \
+            "https://huggingface.co/bartowski/Qwen_Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf"; do
+            echo "Essai: $url"
+            if curl -L --fail --retry 3 -o model/model.gguf "$url"; then ok=1; break; fi
+          done
+          [ "$ok" = 1 ] || { echo "Aucun lien de modele valide"; exit 1; }
           ls -lh model/model.gguf
           head -c 4 model/model.gguf | grep -q GGUF
+          SIZE=$(stat -c %s model/model.gguf)
+          echo "Taille: $SIZE octets"
+          test "$SIZE" -gt 2000000000
+          test "$SIZE" -lt 3200000000
 
       - name: Telecharger Buildroot
         run: |
@@ -85,6 +100,7 @@ jobs:
           name: os-img
           path: buildroot-${{ env.BUILDROOT_VERSION }}/output/images/os.img
           retention-days: 7
+          compression-level: 1
 
       - name: Envoyer le journal de test
         if: always()

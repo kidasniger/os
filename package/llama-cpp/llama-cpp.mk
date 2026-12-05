@@ -3,6 +3,7 @@ LLAMA_CPP_SITE = $(call github,ggml-org,llama.cpp,$(LLAMA_CPP_VERSION))
 LLAMA_CPP_LICENSE = MIT
 LLAMA_CPP_LICENSE_FILES = LICENSE
 LLAMA_CPP_INSTALL_STAGING = NO
+LLAMA_CPP_SUPPORTS_IN_SOURCE_BUILD = NO
 
 LLAMA_CPP_CONF_OPTS = \
 	-DBUILD_SHARED_LIBS=OFF \
@@ -18,11 +19,13 @@ LLAMA_CPP_CONF_OPTS = \
 	-DLLAMA_BUILD_SERVER=OFF
 
 define LLAMA_CPP_BUILD_CMDS
-	$(BR2_CMAKE) --build $(@D)/buildroot-build --target llama-cli -- -j$(PARALLEL_JOBS)
+	$(BR2_CMAKE) --build $(LLAMA_CPP_BUILDDIR) --target llama-cli -- -j$(PARALLEL_JOBS)
 endef
 
 define LLAMA_CPP_INSTALL_TARGET_CMDS
-	$(INSTALL) -D -m 0755 $(@D)/buildroot-build/bin/llama-cli $(TARGET_DIR)/usr/bin/llama-cli
+	bin=$$(find $(LLAMA_CPP_BUILDDIR) -type f -name llama-cli | head -n 1); \
+	test -n "$$bin"; \
+	$(INSTALL) -D -m 0755 "$$bin" $(TARGET_DIR)/usr/bin/llama-cli
 endef
 
 $(eval $(cmake-package))
